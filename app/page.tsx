@@ -85,6 +85,7 @@ interface AppConfig {
   resetHistoryOnDayChange: boolean;
   pairEnabled: boolean;
   courtLevels: LevelPattern[];
+  showLevelInMatch: boolean;
 }
 
 interface Snapshot {
@@ -340,6 +341,7 @@ export default function DoublesMatchupApp() {
     resetHistoryOnDayChange: true,
     pairEnabled: true,
     courtLevels: Array.from({ length: 4 }, () => 'A/B/C' as LevelPattern),
+    showLevelInMatch: true,
   });
   const [nextMemberId, setNextMemberId] = useState(1);
   const [isInitialized, setIsInitialized] = useState(false);
@@ -419,7 +421,8 @@ export default function DoublesMatchupApp() {
         pairEnabled: loadedData.config?.pairEnabled ?? true,
         courtLevels: (loadedData.config?.courtLevels && loadedData.config.courtLevels.length === (loadedData.config?.courtCount || 4))
           ? loadedData.config.courtLevels
-          : Array.from({ length: loadedData.config?.courtCount || 4 }, () => 'A/B/C' as LevelPattern)
+          : Array.from({ length: loadedData.config?.courtCount || 4 }, () => 'A/B/C' as LevelPattern),
+        showLevelInMatch: loadedData.config?.showLevelInMatch ?? true
       };
 
       // 日付変更チェックとリセット
@@ -1372,7 +1375,7 @@ export default function DoublesMatchupApp() {
         <div className={`w-12 shrink-0 relative border-r border-gray-100 ${isPlanned ? 'bg-gray-200/50' : 'bg-slate-50'}`}>
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-1">
             <span className={`font-black text-2xl ${isPlanned ? 'text-gray-500' : 'text-slate-900'}`}>{court.id}</span>
-            {config.levelPriority === 'perCourt' && (
+            {config.levelPriority === 'perCourt' && config.showLevelInMatch && (
               <LevelBadge level={config.courtLevels[court.id - 1] || 'A/B/C'} />
             )}
           </div>
@@ -1795,6 +1798,19 @@ export default function DoublesMatchupApp() {
                   ))}
                 </div>
               )}
+            </div>
+            <div className={`flex items-center justify-between py-6 border-b border-gray-50 transition-opacity ${config.levelPriority !== 'perCourt' ? 'opacity-30' : ''}`}>
+              <div className="flex-1 pr-4 flex flex-col">
+                <span className="font-bold text-lg text-gray-700">試合画面にレベルを表示する</span>
+                <span className="text-xs text-gray-400 leading-tight">「コート毎」モード時に、試合画面のコートにレベルバッジを表示します</span>
+              </div>
+              <button
+                disabled={config.levelPriority !== 'perCourt'}
+                onClick={() => setConfig(prev => ({ ...prev, showLevelInMatch: !prev.showLevelInMatch }))}
+                className={`shrink-0 w-14 h-7 rounded-full relative transition-colors ${config.showLevelInMatch && config.levelPriority === 'perCourt' ? 'bg-blue-600' : 'bg-gray-200'}`}
+              >
+                <div className={`absolute top-1 w-5 h-5 bg-white rounded-full transition-all shadow-md ${config.showLevelInMatch && config.levelPriority === 'perCourt' ? 'left-8' : 'left-1'}`} />
+              </button>
             </div>
             <div className="space-y-0">
               <div className="flex items-center justify-between py-6 border-b border-gray-50">
