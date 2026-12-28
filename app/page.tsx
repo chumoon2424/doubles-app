@@ -27,13 +27,14 @@ import {
   UserCheck,
   BarChart3,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Info
 } from 'lucide-react';
 
 // --- 型定義 ---
 type LevelPattern = 'A/B/C' | 'A' | 'A/B' | 'B' | 'B/C' | 'C';
 type LevelPriority = 'none' | 'weak' | 'strong' | 'forced' | 'perCourt';
-type TabId = 'dashboard' | 'members' | 'history' | 'settings';
+type TabId = 'dashboard' | 'members' | 'history' | 'settings' | 'info';
 
 interface Member {
   id: number;
@@ -123,6 +124,81 @@ const MAX_HISTORY_COUNT = 500;
 const TOP_CANDIDATES_LIMIT = 16;
 const STABLE_COUNT_LIMIT = 10;
 const LEVEL_PATTERNS: LevelPattern[] = ['A/B/C', 'A', 'A/B', 'B', 'B/C', 'C'];
+
+const NEW_APP_URL = 'https://doubles-app.chumoon.workers.dev';
+const OFUSE_WIDGET_SRC = 'https://cdn.ofuse.me/system/platform/widget.js';
+
+const FEATURE_SECTIONS: { title: string; items: (string | { text: string; subItems: string[] })[] }[] = [
+  {
+    title: '組合せ作成',
+    items: [
+      'ダブルス（4人1組）の対戦を自動で作成します（コート数は1～8面）。',
+      '試合数ができるだけ均等になるように選び、ペアや対戦相手の偏りも抑えます。',
+      'コートごとの「割当」と、全コートの「一括更新」に対応しています。',
+      '「1巡目の試合は名簿順」を有効にすると、未出場者が4人以上いる場合は名簿の上から割り当てます。',
+    ],
+  },
+  {
+    title: '進行管理',
+    items: [
+      '「×」ボタンで、コートごとに試合を終了できます（一括進行モードがOFFの場合）。',
+      '一括進行モードでは「次回の予定」を表示し、条件が変わると自動で組み直します。',
+      '一括進行モードでは待機中のメンバーと、それぞれの試合数を表示できます。',
+      '名前をタップすると、試合中のメンバー同士や、待機中のメンバーと入れ替えられます。',
+      '一括更新前のコート状況を、最大20回分さかのぼって確認できます。',
+    ],
+  },
+  {
+    title: 'レベル設定',
+    items: [
+      '選手ごとに A、B、C、A/B、B/C、A/B/C を設定できます。',
+      {
+        text: 'レベル優先モードは次の5種類です。',
+        subItems: [
+          'なし：レベルを考慮しません。',
+          '弱：組合せの分散を優先しつつ、レベルも考慮します。',
+          '強：レベルの一致を優先します。',
+          '強制：共通レベルを持つ4人で組みます。',
+          'コート毎：コートごとに受け入れるレベルを指定します。',
+        ],
+      },
+    ],
+  },
+  {
+    title: '固定ペア',
+    items: [
+      '参加中で同じレベル設定の選手同士を、固定ペアにできます。',
+      '固定ペア機能は、全体で有効・無効を切り替えられます。',
+      'ペアの一方のレベルを変えると、相手のレベルも連動して変わります。',
+    ],
+  },
+  {
+    title: '名簿管理',
+    items: [
+      '選手の追加、削除、名前の編集、「参加」「休み」の切り替えができます。',
+      'メモ欄（12文字まで）があり、初期値に追加した年月（例：2612）を自動入力できます。',
+      '名前、メモ、レベル、参加状況、ペア有無で並べ替えられます。',
+      'ドラッグで順番を入れ替え、並び順を保存できます。',
+      '途中参加者や休憩者の試合数は平均に合わせて補正し、補正分をかっこ内に表示します。',
+    ],
+  },
+  {
+    title: '履歴・データ',
+    items: [
+      '対戦履歴を、時刻とともに最大500件表示します。',
+      'データはブラウザ内に自動保存されます。',
+      '名簿はJSONファイルに退避し、復元できます（復元すると試合データと履歴はリセットされます）。',
+      '日付が変わった後にアプリを開くと、試合数と履歴を自動でリセットできます。',
+    ],
+  },
+  {
+    title: '表示調整',
+    items: [
+      'コートの高さと名前の文字サイズを拡大・縮小できます。',
+      '横向きの画面では、コートを2列で表示します。',
+    ],
+  },
+];
 
 const matchPlayerIds = (match: Match): number[] =>
   [match.p1, match.p2, match.p3, match.p4];
@@ -321,7 +397,9 @@ const LevelBadge = ({ level, className = "" }: { level: LevelPattern; className?
 };
 
 export default function DoublesMatchupApp() {
-  const [activeTab, setActiveTab] = useState<TabId>('dashboard');
+  const [activeTab, setActiveTab] = useState<TabId>('info');
+  const [isNewUrl, setIsNewUrl] = useState<boolean | null>(null);
+  const ofuseContainerRef = useRef<HTMLDivElement>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [displayMembers, setDisplayMembers] = useState<Member[]>([]);
   const [courts, setCourts] = useState<Court[]>([]);
@@ -484,6 +562,32 @@ export default function DoublesMatchupApp() {
     setSelectedSwap(null);
   }, [activeTab]);
 
+  useEffect(() => {
+    setIsNewUrl(window.location.hostname.includes('workers.dev'));
+  }, []);
+
+  // OFUSEのスクリプトは読込時にリンクをボタンへ置き換えるため、React管理外の要素として「情報」画面を開くたびに生成する
+  useEffect(() => {
+    const container = ofuseContainerRef.current;
+    if (activeTab !== 'info' || !isNewUrl || !container) return;
+
+    const link = document.createElement('a');
+    link.setAttribute('data-ofuse-widget-button', '');
+    link.href = 'https://ofuse.me/o?uid=246759';
+    link.setAttribute('data-ofuse-id', '246759');
+    link.setAttribute('data-ofuse-size', 'large');
+    link.setAttribute('data-ofuse-color', 'blue-invert');
+    link.textContent = 'OFUSEで応援する';
+
+    const script = document.createElement('script');
+    script.src = OFUSE_WIDGET_SRC;
+    script.async = true;
+    script.charset = 'utf-8';
+
+    container.append(link, script);
+    return () => { container.replaceChildren(); };
+  }, [activeTab, isNewUrl]);
+
   const sortByName = () => {
     const sorted = [...displayMembers].sort((a, b) => a.name.localeCompare(b.name, 'ja'));
     setDisplayMembers(sorted);
@@ -600,6 +704,13 @@ export default function DoublesMatchupApp() {
     }
     return true;
   };
+
+  // 初期表示が「情報」画面のため、読込直後の状態を予定の組み直し判定の基準として記録する
+  useEffect(() => {
+    if (isInitialized && config.bulkOnlyMode) {
+      setLastFingerprint(memberFingerprint);
+    }
+  }, [isInitialized]);
 
   useEffect(() => {
     if (isInitialized && activeTab === 'dashboard' && config.bulkOnlyMode) {
@@ -1448,6 +1559,7 @@ export default function DoublesMatchupApp() {
     { id: 'members', icon: Users, label: '名簿' },
     { id: 'history', icon: History, label: '履歴' },
     { id: 'settings', icon: Settings, label: '設定' },
+    { id: 'info', icon: Info, label: '情報' },
   ];
 
   return (
@@ -1881,13 +1993,61 @@ export default function DoublesMatchupApp() {
             </div>
           </div>
         )}
+        {activeTab === 'info' && isNewUrl !== null && (
+          <div className="bg-white rounded-2xl shadow-sm p-8 space-y-6 max-w-2xl mx-auto text-sm leading-relaxed text-gray-700">
+            {isNewUrl ? (
+              <>
+                <p>よろしければ、以下のボタンからこのアプリの開発／運用費用に対するご支援をお願いいたします。</p>
+                <div ref={ofuseContainerRef} className="flex justify-center min-h-[60px]" />
+                <p>旧URLの画面で名簿を退避している場合は、設定画面から名簿の復元を行うことができます。</p>
+                <div className="space-y-4 pt-4 border-t border-gray-100">
+                  <h2 className="font-bold text-lg">【できること】</h2>
+                  {FEATURE_SECTIONS.map(section => (
+                    <div key={section.title}>
+                      <h3 className="font-bold text-base mb-1">{section.title}</h3>
+                      <ul className="list-disc pl-5 space-y-1">
+                        {section.items.map(item => typeof item === 'string' ? (
+                          <li key={item}>{item}</li>
+                        ) : (
+                          <li key={item.text}>
+                            {item.text}
+                            <ul className="list-disc pl-5 space-y-1 mt-1">
+                              {item.subItems.map(subItem => <li key={subItem}>{subItem}</li>)}
+                            </ul>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <>
+                <p>
+                  本アプリは新URLへ移行し、現在表示中のURLは2027/01/31までに終了します。<br />
+                  設定画面から名簿の退避を行うことで、新URLで名簿の復元を行うことができます。<br />
+                  お早めに移行の対応をお願いします。
+                </p>
+                <p>
+                  新URLは以下になります。<br />
+                  <a href={NEW_APP_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 font-bold underline break-all">{NEW_APP_URL}</a><br />
+                  ホーム画面のショートカットやブックマークなどの登録の更新をお願いします。
+                </p>
+                <p>
+                  なお、新URLではこのアプリの開発／運用費用に対するご支援を受け付けています。<br />
+                  よろしければ、ご支援をお願いいたします。
+                </p>
+              </>
+            )}
+          </div>
+        )}
       </main>
       <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-300 flex justify-around pb-safe z-30 shadow-[0_-5px_20px_rgba(0,0,0,0.1)]">
         {navTabs.map(tab => (
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}
-            className={`flex flex-col items-center py-3 px-8 transition-colors ${activeTab === tab.id ? 'text-blue-700 scale-110' : 'text-gray-400'}`}
+            className={`flex flex-col items-center py-3 px-5 transition-colors ${activeTab === tab.id ? 'text-blue-700 scale-110' : 'text-gray-400'}`}
           >
             <tab.icon size={26} strokeWidth={activeTab === tab.id ? 3 : 2} />
             <span className="text-[10px] font-black mt-1.5">{tab.label}</span>
